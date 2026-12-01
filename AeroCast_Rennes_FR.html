@@ -1,0 +1,958 @@
+<!DOCTYPE html>
+<html lang="fr" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AeroCast — Tableau météo avancé</title>
+    
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <!-- Configuration Tailwind -->
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        glass: {
+                            light: 'rgba(255, 255, 255, 0.65)',
+                            dark: 'rgba(15, 23, 42, 0.55)',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* Style de la barre de défilement */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(148, 163, 184, 0.35);
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(148, 163, 184, 0.6);
+        }
+
+        /* Transitions d’arrière-plan dynamiques */
+        body {
+            transition: background 0.8s ease, color 0.3s ease;
+        }
+
+        /* Styles des cartes glassmorphism */
+        .glass-card {
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .glass-card:hover {
+            transform: translateY(-2px);
+        }
+
+        /* Fonds dynamiques selon la météo (mode sombre) */
+        .dark .bg-weather-clear {
+            background: radial-gradient(circle at top right, #1e3a8a, #0f172a 60%, #020617);
+        }
+        .dark .bg-weather-cloudy {
+            background: radial-gradient(circle at top right, #334155, #1e293b 60%, #0f172a);
+        }
+        .dark .bg-weather-rain {
+            background: radial-gradient(circle at top right, #1e293b, #0f172a 55%, #090d16);
+        }
+        .dark .bg-weather-snow {
+            background: radial-gradient(circle at top right, #3b4252, #1e293b 60%, #0f172a);
+        }
+        .dark .bg-weather-storm {
+            background: radial-gradient(circle at top right, #312e81, #1e1b4b 60%, #090d16);
+        }
+
+        /* Fonds dynamiques selon la météo (mode clair) */
+        .bg-weather-clear {
+            background: linear-gradient(135deg, #bae6fd 0%, #e0f2fe 45%, #f8fafc 100%);
+        }
+        .bg-weather-cloudy {
+            background: linear-gradient(135deg, #cbd5e1 0%, #e2e8f0 50%, #f1f5f9 100%);
+        }
+        .bg-weather-rain {
+            background: linear-gradient(135deg, #94a3b8 0%, #cbd5e1 50%, #e2e8f0 100%);
+        }
+        .bg-weather-snow {
+            background: linear-gradient(135deg, #e2e8f0 0%, #f1f5f9 50%, #ffffff 100%);
+        }
+        .bg-weather-storm {
+            background: linear-gradient(135deg, #94a3b8 0%, #a5b4fc 50%, #e2e8f0 100%);
+        }
+
+        /* Animations des icônes */
+        @keyframes float {
+            0%, 100% { transform: translateY(0px); }
+            50% { transform: translateY(-6px); }
+        }
+        .animate-float {
+            animation: float 4s ease-in-out infinite;
+        }
+    </style>
+</head>
+<body class="bg-weather-clear text-slate-800 dark:text-slate-100 min-h-screen font-sans antialiased selection:bg-sky-500 selection:text-white">
+
+    <!-- Notifications -->
+    <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- Conteneur principal -->
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        
+        <!-- Barre de navigation et de contrôle -->
+        <header class="flex flex-col lg:flex-row items-center justify-between gap-4 mb-6">
+            <!-- Marque / logo -->
+            <div class="flex items-center justify-between w-full lg:w-auto">
+                <div class="flex items-center gap-3">
+                    <div class="p-2.5 rounded-2xl bg-gradient-to-br from-sky-400 to-blue-600 text-white shadow-lg shadow-sky-500/25">
+                        <i data-lucide="cloud-sun" class="w-7 h-7"></i>
+                    </div>
+                    <div>
+                        <h1 class="text-xl font-bold tracking-tight flex items-center gap-2">
+                            AeroCast
+                            <span class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-600 dark:text-sky-400 border border-sky-500/20">En direct</span>
+                        </h1>
+                        <p class="text-xs text-slate-500 dark:text-slate-400">Station météo intelligente</p>
+                    </div>
+                </div>
+
+                <!-- Contrôles mobiles -->
+                <div class="flex items-center gap-2 lg:hidden">
+                    <button id="unit-toggle-mobile" onclick="toggleUnit()" class="px-3 py-2 rounded-xl glass-card bg-white/70 dark:bg-slate-800/70 border border-slate-200/60 dark:border-slate-700/60 text-sm font-semibold hover:bg-white dark:hover:bg-slate-800 transition" title="Changer l’unité de température">
+                        °C
+                    </button>
+                    <button id="theme-toggle-mobile" onclick="toggleTheme()" class="p-2.5 rounded-xl glass-card bg-white/70 dark:bg-slate-800/70 border border-slate-200/60 dark:border-slate-700/60 hover:bg-white dark:hover:bg-slate-800 transition" title="Changer de thème">
+                        <i data-lucide="sun" class="w-5 h-5 hidden dark:block text-amber-400"></i>
+                        <i data-lucide="moon" class="w-5 h-5 block dark:hidden text-slate-700"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Recherche et localisation -->
+            <div class="relative w-full lg:max-w-md z-30">
+                <div class="relative flex items-center">
+                    <i data-lucide="search" class="w-5 h-5 absolute left-4 text-slate-400 pointer-events-none"></i>
+                    <input 
+                        type="text" 
+                        id="city-search-input" 
+                        placeholder="Rechercher une ville… (ex. Rennes, Paris, Tokyo)" 
+                        autocomplete="off"
+                        class="w-full pl-11 pr-24 py-3 rounded-2xl glass-card bg-white/80 dark:bg-slate-900/75 border border-slate-200/70 dark:border-slate-700/70 focus:outline-none focus:ring-2 focus:ring-sky-500 text-sm placeholder-slate-400 shadow-sm"
+                    >
+                    <div class="absolute right-2 flex items-center gap-1">
+                        <button id="clear-search-btn" onclick="clearSearch()" class="hidden p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg" title="Effacer">
+                            <i data-lucide="x" class="w-4 h-4"></i>
+                        </button>
+                        <button onclick="getUserLocation()" class="p-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-600 dark:text-sky-400 transition" title="Utiliser ma position actuelle">
+                            <i data-lucide="locate-fixed" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Suggestions de recherche -->
+                <div id="search-results-dropdown" class="hidden absolute left-0 right-0 mt-2 rounded-2xl glass-card bg-white/95 dark:bg-slate-900/95 border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden max-h-72 overflow-y-auto">
+                    <!-- Résultats dynamiques -->
+                </div>
+            </div>
+
+            <!-- Contrôles sur ordinateur -->
+            <div class="hidden lg:flex items-center gap-2.5">
+                <button id="unit-toggle-desktop" onclick="toggleUnit()" class="px-4 py-2.5 rounded-2xl glass-card bg-white/70 dark:bg-slate-800/70 border border-slate-200/60 dark:border-slate-700/60 text-sm font-semibold hover:bg-white dark:hover:bg-slate-800 transition flex items-center gap-1.5 shadow-sm" title="Changer d’unité">
+                    <span class="text-sky-500 font-bold">°C</span> / <span class="text-slate-400">°F</span>
+                </button>
+                <button onclick="toggleTheme()" class="p-2.5 rounded-2xl glass-card bg-white/70 dark:bg-slate-800/70 border border-slate-200/60 dark:border-slate-700/60 hover:bg-white dark:hover:bg-slate-800 transition shadow-sm" title="Thème sombre / clair">
+                    <i data-lucide="sun" class="w-5 h-5 hidden dark:block text-amber-400"></i>
+                    <i data-lucide="moon" class="w-5 h-5 block dark:hidden text-slate-700"></i>
+                </button>
+            </div>
+        </header>
+
+        <!-- Villes rapides et favoris -->
+        <section class="mb-6 flex flex-col gap-3">
+            <div class="flex items-center justify-between flex-wrap gap-2">
+                <!-- Villes populaires -->
+                <div class="flex items-center gap-2 overflow-x-auto pb-1 w-full">
+                    <span class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 shrink-0 mr-1 flex items-center gap-1">
+                        <i data-lucide="compass" class="w-3.5 h-3.5"></i> Accès rapide :
+                    </span>
+                    <div id="quick-cities-container" class="flex items-center gap-2">
+                        <!-- Rempli par JavaScript -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- Villes favorites enregistrées -->
+            <div id="favorites-bar" class="hidden items-center gap-2 overflow-x-auto pb-1">
+                <span class="text-xs font-semibold uppercase tracking-wider text-amber-600 dark:text-amber-400 shrink-0 mr-1 flex items-center gap-1">
+                    <i data-lucide="star" class="w-3.5 h-3.5 fill-current"></i> Mes favoris :
+                </span>
+                <div id="favorites-container" class="flex items-center gap-2">
+                    <!-- Rempli par JavaScript -->
+                </div>
+            </div>
+        </section>
+
+        <!-- État de chargement -->
+        <div id="loading-state" class="flex flex-col items-center justify-center py-24">
+            <div class="w-12 h-12 border-4 border-sky-500/30 border-t-sky-500 rounded-full animate-spin mb-4"></div>
+            <p class="text-sm font-medium text-slate-600 dark:text-slate-300">Chargement des données météo…</p>
+        </div>
+
+        <!-- Contenu principal -->
+        <main id="weather-dashboard" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-6">
+            
+            <!-- Colonne gauche : météo actuelle, prévisions horaires et détails -->
+            <div class="lg:col-span-8 flex flex-col gap-6">
+                
+                <!-- Carte météo actuelle -->
+                <div class="glass-card rounded-3xl p-6 sm:p-8 bg-glass-light dark:bg-glass-dark border border-white/50 dark:border-slate-700/60 shadow-xl relative overflow-hidden">
+                    <!-- Lumière décorative d’arrière-plan -->
+                    <div class="absolute -top-24 -right-24 w-64 h-64 bg-sky-400/20 dark:bg-sky-500/15 rounded-full blur-3xl pointer-events-none"></div>
+                    
+                    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-6 relative z-10">
+                        <div>
+                            <div class="flex items-center gap-3 mb-1">
+                                <h2 id="current-city-name" class="text-3xl sm:text-4xl font-extrabold tracking-tight">Rennes</h2>
+                                <span id="current-country-badge" class="px-2.5 py-0.5 text-xs font-bold rounded-lg bg-slate-900/10 dark:bg-white/10 text-slate-700 dark:text-slate-200">TR</span>
+                                <button id="favorite-toggle-btn" onclick="toggleFavoriteCurrentCity()" class="p-2 rounded-xl bg-white/50 dark:bg-slate-800/60 hover:scale-105 transition border border-slate-200/50 dark:border-slate-700/50" title="Ajouter / retirer des favoris">
+                                    <i id="favorite-star-icon" data-lucide="star" class="w-5 h-5 text-slate-400"></i>
+                                </button>
+                            </div>
+                            <p id="current-date-time" class="text-sm text-slate-600 dark:text-slate-400 font-medium mb-6">Salı, 1 Aralık • Heure locale : 22:30</p>
+                            
+                            <div class="flex items-baseline gap-4">
+                                <span id="current-temp" class="text-6xl sm:text-7xl font-extrabold tracking-tighter">14°</span>
+                                <div class="flex flex-col">
+                                    <span id="current-weather-desc" class="text-lg sm:text-xl font-semibold text-sky-600 dark:text-sky-400">Partiellement nuageux</span>
+                                    <span class="text-sm text-slate-600 dark:text-slate-300">
+                                        Ressenti : <strong id="current-feels-like" class="font-semibold">12°</strong>
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Grande icône météo dynamique -->
+                        <div class="flex flex-col items-center self-center sm:self-auto">
+                            <div id="current-weather-icon-wrapper" class="w-32 h-32 sm:w-36 sm:h-36 flex items-center justify-center animate-float">
+                                <!-- Icône météo dynamique -->
+                            </div>
+                            <div class="flex items-center gap-3 text-xs font-semibold px-3.5 py-1.5 rounded-full bg-white/60 dark:bg-slate-800/70 border border-slate-200/50 dark:border-slate-700/50 mt-2">
+                                <span class="text-rose-500 flex items-center gap-1"><i data-lucide="arrow-up" class="w-3.5 h-3.5"></i> <span id="today-max-temp">16°</span></span>
+                                <span class="text-slate-300 dark:text-slate-600">|</span>
+                                <span class="text-sky-500 flex items-center gap-1"><i data-lucide="arrow-down" class="w-3.5 h-3.5"></i> <span id="today-min-temp">9°</span></span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Prévisions horaires -->
+                <div class="glass-card rounded-3xl p-6 bg-glass-light dark:bg-glass-dark border border-white/50 dark:border-slate-700/60 shadow-lg">
+                    <div class="flex items-center justify-between mb-4">
+                        <h3 class="text-sm font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-2">
+                            <i data-lucide="clock" class="w-4 h-4 text-sky-500"></i> Prévisions horaires (24 h)
+                        </h3>
+                        <span class="text-xs text-slate-400">Faites défiler →</span>
+                    </div>
+                    
+                    <div id="hourly-forecast-container" class="flex items-center gap-3 overflow-x-auto pb-2">
+                        <!-- Rempli par JavaScript -->
+                    </div>
+                </div>
+
+                <!-- Cartes détaillées des indicateurs météo -->
+                <div class="grid grid-cols-2 sm:grid-cols-3 gap-4">
+                    <!-- Humidité -->
+                    <div class="glass-card rounded-3xl p-5 bg-glass-light dark:bg-glass-dark border border-white/50 dark:border-slate-700/60 shadow-md">
+                        <div class="flex items-center justify-between text-slate-500 dark:text-slate-400 mb-3">
+                            <span class="text-xs font-semibold uppercase tracking-wider">Humidité</span>
+                            <div class="p-2 rounded-xl bg-sky-500/15 text-sky-500">
+                                <i data-lucide="droplets" class="w-4 h-4"></i>
+                            </div>
+                        </div>
+                        <div class="text-2xl font-bold mb-1" id="metric-humidity">%68</div>
+                        <p class="text-xs text-slate-500 dark:text-slate-400" id="metric-humidity-desc">Humidité idéale</p>
+                    </div>
+
+                    <!-- Vitesse et direction du vent -->
+                    <div class="glass-card rounded-3xl p-5 bg-glass-light dark:bg-glass-dark border border-white/50 dark:border-slate-700/60 shadow-md">
+                        <div class="flex items-center justify-between text-slate-500 dark:text-slate-400 mb-3">
+                            <span class="text-xs font-semibold uppercase tracking-wider">Vent</span>
+                            <div class="p-2 rounded-xl bg-teal-500/15 text-teal-500">
+                                <i data-lucide="wind" class="w-4 h-4"></i>
+                            </div>
+                        </div>
+                        <div class="text-2xl font-bold mb-1" id="metric-wind">18 km/h</div>
+                        <p class="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                            <i id="wind-direction-icon" data-lucide="navigation" class="w-3 h-3 inline-block transition-transform"></i>
+                            <span id="metric-wind-dir">Nord-est (NE)</span>
+                        </p>
+                    </div>
+
+                    <!-- Indice UV -->
+                    <div class="glass-card rounded-3xl p-5 bg-glass-light dark:bg-glass-dark border border-white/50 dark:border-slate-700/60 shadow-md">
+                        <div class="flex items-center justify-between text-slate-500 dark:text-slate-400 mb-3">
+                            <span class="text-xs font-semibold uppercase tracking-wider">Indice UV</span>
+                            <div class="p-2 rounded-xl bg-amber-500/15 text-amber-500">
+                                <i data-lucide="sun" class="w-4 h-4"></i>
+                            </div>
+                        </div>
+                        <div class="text-2xl font-bold mb-1" id="metric-uv">3.2</div>
+                        <p class="text-xs text-slate-500 dark:text-slate-400" id="metric-uv-desc">Modéré</p>
+                    </div>
+
+                    <!-- Pression atmosphérique -->
+                    <div class="glass-card rounded-3xl p-5 bg-glass-light dark:bg-glass-dark border border-white/50 dark:border-slate-700/60 shadow-md">
+                        <div class="flex items-center justify-between text-slate-500 dark:text-slate-400 mb-3">
+                            <span class="text-xs font-semibold uppercase tracking-wider">Pression</span>
+                            <div class="p-2 rounded-xl bg-indigo-500/15 text-indigo-500">
+                                <i data-lucide="gauge" class="w-4 h-4"></i>
+                            </div>
+                        </div>
+                        <div class="text-2xl font-bold mb-1" id="metric-pressure">1016 hPa</div>
+                        <p class="text-xs text-slate-500 dark:text-slate-400" id="metric-pressure-desc">Pression atmosphérique normale</p>
+                    </div>
+
+                    <!-- Visibilité -->
+                    <div class="glass-card rounded-3xl p-5 bg-glass-light dark:bg-glass-dark border border-white/50 dark:border-slate-700/60 shadow-md">
+                        <div class="flex items-center justify-between text-slate-500 dark:text-slate-400 mb-3">
+                            <span class="text-xs font-semibold uppercase tracking-wider">Visibilité</span>
+                            <div class="p-2 rounded-xl bg-purple-500/15 text-purple-500">
+                                <i data-lucide="eye" class="w-4 h-4"></i>
+                            </div>
+                        </div>
+                        <div class="text-2xl font-bold mb-1" id="metric-visibility">10.0 km</div>
+                        <p class="text-xs text-slate-500 dark:text-slate-400" id="metric-visibility-desc">Bonne visibilité</p>
+                    </div>
+
+                    <!-- Lever et coucher du soleil -->
+                    <div class="glass-card rounded-3xl p-5 bg-glass-light dark:bg-glass-dark border border-white/50 dark:border-slate-700/60 shadow-md">
+                        <div class="flex items-center justify-between text-slate-500 dark:text-slate-400 mb-2">
+                            <span class="text-xs font-semibold uppercase tracking-wider">Soleil</span>
+                            <div class="p-2 rounded-xl bg-orange-500/15 text-orange-500">
+                                <i data-lucide="sunrise" class="w-4 h-4"></i>
+                            </div>
+                        </div>
+                        <div class="flex flex-col gap-1.5 mt-1">
+                            <div class="flex items-center justify-between text-sm">
+                                <span class="text-slate-500 dark:text-slate-400 flex items-center gap-1.5 text-xs"><i data-lucide="sunrise" class="w-3.5 h-3.5 text-amber-500"></i> Lever</span>
+                                <span class="font-bold" id="metric-sunrise">07:45</span>
+                            </div>
+                            <div class="flex items-center justify-between text-sm">
+                                <span class="text-slate-500 dark:text-slate-400 flex items-center gap-1.5 text-xs"><i data-lucide="sunset" class="w-3.5 h-3.5 text-orange-500"></i> Coucher</span>
+                                <span class="font-bold" id="metric-sunset">17:38</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Colonne droite : prévisions sur 7 jours -->
+            <div class="lg:col-span-4">
+                <div class="glass-card rounded-3xl p-6 bg-glass-light dark:bg-glass-dark border border-white/50 dark:border-slate-700/60 shadow-xl h-full flex flex-col justify-between">
+                    <div>
+                        <div class="flex items-center justify-between mb-5">
+                            <h3 class="text-sm font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-2">
+                                <i data-lucide="calendar-days" class="w-4 h-4 text-sky-500"></i> Prévisions sur 7 jours
+                            </h3>
+                            <span class="text-xs font-medium text-slate-400">Min. / max.</span>
+                        </div>
+
+                        <div id="daily-forecast-container" class="flex flex-col divide-y divide-slate-200/60 dark:divide-slate-700/50">
+                            <!-- Lignes des prévisions sur 7 jours -->
+                        </div>
+                    </div>
+
+                    <!-- Informations de mise à jour -->
+                    <div class="mt-6 pt-4 border-t border-slate-200/60 dark:border-slate-700/50 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                        <span class="flex items-center gap-1.5">
+                            <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                            Open-Meteo API
+                        </span>
+                        <span id="last-updated-time">Mis à jour : maintenant</span>
+                    </div>
+                </div>
+            </div>
+
+        </main>
+    </div>
+
+    <!-- Logique JavaScript de l’application -->
+    <script>
+        // ==========================================
+        // 1. ÉTAT DE L’APPLICATION ET CONSTANTES
+        // ==========================================
+        const state = {
+            currentCity: {
+                name: 'Rennes',
+                country: 'FR',
+                lat: 48.1173,
+                lon: -1.6778
+            },
+            unit: localStorage.getItem('aerocast_unit') || 'celsius', // 'celsius' | 'fahrenheit'
+            theme: localStorage.getItem('aerocast_theme') || 'dark',
+            favorites: JSON.parse(localStorage.getItem('aerocast_favorites')) || [
+                { name: 'Rennes', country: 'FR', lat: 48.1173, lon: -1.6778 },
+                { name: 'Paris', country: 'FR', lat: 48.8566, lon: 2.3522 }
+            ],
+            weatherData: null
+        };
+
+        // Villes d’accès rapide
+        const QUICK_CITIES = [
+            { name: 'Rennes', country: 'FR', lat: 48.1173, lon: -1.6778 },
+            { name: 'Paris', country: 'FR', lat: 48.8566, lon: 2.3522 },
+            { name: 'Nantes', country: 'FR', lat: 47.2184, lon: -1.5536 },
+            { name: 'Lyon', country: 'FR', lat: 45.7640, lon: 4.8357 },
+            { name: 'Bordeaux', country: 'FR', lat: 44.8378, lon: -0.5792 },
+            { name: 'Marseille', country: 'FR', lat: 43.2965, lon: 5.3698 },
+            { name: 'Tokyo', country: 'JP', lat: 35.6762, lon: 139.6503 }
+        ];
+
+        // Noms français des jours et des mois
+        const DAYS_TR = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+        const SHORT_DAYS_TR = ['dim', 'lun', 'mar', 'mer', 'jeu', 'ven', 'sam'];
+        const MONTHS_TR = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+
+        // ==========================================
+        // 2. Traduction des codes météo WMO et icônes
+        // ==========================================
+        function getWeatherInfo(code, isDay = 1) {
+            const weatherMap = {
+                0: { desc: 'Ensoleillé', icon: isDay ? 'sun' : 'moon', color: isDay ? 'text-amber-400' : 'text-indigo-300', bgClass: 'bg-weather-clear' },
+                1: { desc: 'Généralement dégagé', icon: isDay ? 'sun' : 'moon', color: isDay ? 'text-amber-400' : 'text-indigo-300', bgClass: 'bg-weather-clear' },
+                2: { desc: 'Partiellement nuageux', icon: isDay ? 'cloud-sun' : 'cloud-moon', color: 'text-sky-400', bgClass: 'bg-weather-cloudy' },
+                3: { desc: 'Très nuageux', icon: 'cloud', color: 'text-slate-400', bgClass: 'bg-weather-cloudy' },
+                45: { desc: 'Brouillard', icon: 'cloud-fog', color: 'text-slate-400', bgClass: 'bg-weather-cloudy' },
+                48: { desc: 'Brouillard givrant', icon: 'cloud-fog', color: 'text-slate-300', bgClass: 'bg-weather-cloudy' },
+                51: { desc: 'Bruine légère', icon: 'cloud-drizzle', color: 'text-sky-400', bgClass: 'bg-weather-rain' },
+                53: { desc: 'Bruine modérée', icon: 'cloud-drizzle', color: 'text-sky-500', bgClass: 'bg-weather-rain' },
+                55: { desc: 'Bruine dense', icon: 'cloud-drizzle', color: 'text-blue-500', bgClass: 'bg-weather-rain' },
+                61: { desc: 'Pluie faible', icon: 'cloud-rain', color: 'text-sky-400', bgClass: 'bg-weather-rain' },
+                63: { desc: 'Pluvieux', icon: 'cloud-rain', color: 'text-blue-500', bgClass: 'bg-weather-rain' },
+                65: { desc: 'Forte pluie', icon: 'cloud-rain-wind', color: 'text-blue-600', bgClass: 'bg-weather-rain' },
+                66: { desc: 'Pluie verglaçante', icon: 'cloud-hail', color: 'text-cyan-400', bgClass: 'bg-weather-snow' },
+                67: { desc: 'Şiddetli Pluie verglaçante', icon: 'cloud-hail', color: 'text-cyan-500', bgClass: 'bg-weather-snow' },
+                71: { desc: 'Faibles chutes de neige', icon: 'snowflake', color: 'text-sky-200', bgClass: 'bg-weather-snow' },
+                73: { desc: 'Neige', icon: 'snowflake', color: 'text-white', bgClass: 'bg-weather-snow' },
+                75: { desc: ' fortes chutes de neige', icon: 'snowflake', color: 'text-cyan-200', bgClass: 'bg-weather-snow' },
+                77: { desc: 'Flocons de neige', icon: 'snowflake', color: 'text-sky-300', bgClass: 'bg-weather-snow' },
+                80: { desc: 'Averses faibles', icon: 'cloud-rain', color: 'text-sky-400', bgClass: 'bg-weather-rain' },
+                81: { desc: 'Averses', icon: 'cloud-rain', color: 'text-blue-500', bgClass: 'bg-weather-rain' },
+                82: { desc: 'Fortes averses', icon: 'cloud-rain-wind', color: 'text-indigo-500', bgClass: 'bg-weather-rain' },
+                85: { desc: 'Faibles averses de neige', icon: 'cloud-snow', color: 'text-sky-200', bgClass: 'bg-weather-snow' },
+                86: { desc: 'Fortes averses de neige', icon: 'cloud-snow', color: 'text-white', bgClass: 'bg-weather-snow' },
+                95: { desc: 'Orage', icon: 'cloud-lightning', color: 'text-amber-500', bgClass: 'bg-weather-storm' },
+                96: { desc: 'Orage avec grêle', icon: 'cloud-lightning', color: 'text-purple-400', bgClass: 'bg-weather-storm' },
+                99: { desc: 'Orage violent avec grêle', icon: 'cloud-lightning', color: 'text-rose-500', bgClass: 'bg-weather-storm' }
+            };
+
+            return weatherMap[code] || { desc: 'Inconnu', icon: 'cloud', color: 'text-slate-400', bgClass: 'bg-weather-clear' };
+        }
+
+        // ==========================================
+        // 3. Fonctions utilitaires
+        // ==========================================
+        function formatTemp(celsiusValue) {
+            if (celsiusValue === null || celsiusValue === undefined) return '--°';
+            if (state.unit === 'fahrenheit') {
+                return `${Math.round((celsiusValue * 9) / 5 + 32)}°`;
+            }
+            return `${Math.round(celsiusValue)}°`;
+        }
+
+        function formatSpeed(kmhValue) {
+            if (state.unit === 'fahrenheit') {
+                return `${Math.round(kmhValue * 0.621371)} mph`;
+            }
+            return `${Math.round(kmhValue)} km/h`;
+        }
+
+        function getWindDirectionText(degrees) {
+            const directions = [
+                'Nord (N)', 'Nord-est (NE)', 'Est (E)', 'Sud-est (SE)',
+                'Sud (S)', 'Sud-ouest (SO)', 'Ouest (O)', 'Nord-ouest (NO)'
+            ];
+            const index = Math.round(((degrees %= 360) < 0 ? degrees + 360 : degrees) / 45) % 8;
+            return directions[index];
+        }
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            
+            const colors = {
+                info: 'bg-slate-900/90 dark:bg-white/95 text-white dark:text-slate-900 border-slate-700/50',
+                success: 'bg-emerald-600/95 text-white border-emerald-400/50',
+                error: 'bg-rose-600/95 text-white border-rose-400/50'
+            };
+
+            toast.className = `px-4 py-3 rounded-2xl shadow-xl border backdrop-blur-md text-sm font-medium flex items-center gap-2.5 transform transition-all duration-300 translate-y-4 opacity-0 pointer-events-auto ${colors[type] || colors.info}`;
+            toast.innerHTML = `<span>${message}</span>`;
+            
+            container.appendChild(toast);
+            
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-4', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('translate-y-4', 'opacity-0');
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+
+        // ==========================================
+        // 4. Requêtes API (Open-Meteo)
+        // ==========================================
+        async function fetchWeatherData(cityObj) {
+            const loadingEl = document.getElementById('loading-state');
+            const dashboardEl = document.getElementById('weather-dashboard');
+
+            loadingEl.classList.remove('hidden');
+            dashboardEl.classList.add('hidden');
+
+            try {
+                const url = `https://api.open-meteo.com/v1/forecast?latitude=${cityObj.lat}&longitude=${cityObj.lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,surface_pressure,wind_speed_10m,wind_direction_10m&hourly=temperature_2m,weather_code,is_day,visibility,uv_index&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max,precipitation_probability_max&timezone=auto`;
+
+                const response = await fetch(url);
+                if (!response.ok) throw new Error('Impossible de récupérer les données météo.');
+
+                const data = await response.json();
+                state.currentCity = cityObj;
+                state.weatherData = data;
+
+                renderAll();
+                renderQuickCities();
+                renderFavorites();
+
+                loadingEl.classList.add('hidden');
+                dashboardEl.classList.remove('hidden');
+            } catch (error) {
+                console.error(error);
+                showToast('Une erreur est survenue lors du chargement. Veuillez réessayer.', 'error');
+                loadingEl.classList.add('hidden');
+            }
+        }
+
+        // Recherche de ville (API de géocodage Open-Meteo)
+        let searchTimeout = null;
+        const searchInput = document.getElementById('city-search-input');
+        const searchDropdown = document.getElementById('search-results-dropdown');
+        const clearSearchBtn = document.getElementById('clear-search-btn');
+
+        searchInput.addEventListener('input', (e) => {
+            const query = e.target.value.trim();
+            clearSearchBtn.classList.toggle('hidden', query.length === 0);
+
+            clearTimeout(searchTimeout);
+            if (query.length < 2) {
+                searchDropdown.classList.add('hidden');
+                return;
+            }
+
+            searchTimeout = setTimeout(async () => {
+                try {
+                    const res = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query)}&count=6&language=fr&format=json`);
+                    const data = await res.json();
+
+                    if (!data.results || data.results.length === 0) {
+                        searchDropdown.innerHTML = `<div class="p-4 text-sm text-slate-500 text-center">Aucun résultat</div>`;
+                    } else {
+                        searchDropdown.innerHTML = data.results.map(item => `
+                            <button onclick='selectSearchedCity(${JSON.stringify({
+                                name: item.name,
+                                country: item.country_code || '',
+                                lat: item.latitude,
+                                lon: item.longitude
+                            }).replace(/'/g, "&apos;")})' class="w-full px-4 py-3 text-left hover:bg-sky-500/10 dark:hover:bg-sky-500/20 flex items-center justify-between border-b border-slate-100 dark:border-slate-800 last:border-0 transition">
+                                <div>
+                                    <div class="font-semibold text-sm">${item.name}</div>
+                                    <div class="text-xs text-slate-500 dark:text-slate-400">${[item.admin1, item.country].filter(Boolean).join(', ')}</div>
+                                </div>
+                                <span class="text-xs font-bold px-2 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300">${item.country_code || ''}</span>
+                            </button>
+                        `).join('');
+                    }
+                    searchDropdown.classList.remove('hidden');
+                } catch (err) {
+                    console.error(err);
+                }
+            }, 350);
+        });
+
+        function selectSearchedCity(cityObj) {
+            searchDropdown.classList.add('hidden');
+            searchInput.value = '';
+            clearSearchBtn.classList.add('hidden');
+            fetchWeatherData(cityObj);
+        }
+
+        function clearSearch() {
+            searchInput.value = '';
+            clearSearchBtn.classList.add('hidden');
+            searchDropdown.classList.add('hidden');
+        }
+
+        // Fermer les suggestions en cliquant à l’extérieur
+        document.addEventListener('click', (e) => {
+            if (!searchInput.contains(e.target) && !searchDropdown.contains(e.target)) {
+                searchDropdown.classList.add('hidden');
+            }
+        });
+
+        // Utiliser la géolocalisation du navigateur
+        function getUserLocation() {
+            if (!navigator.geolocation) {
+                showToast('Votre navigateur ne prend pas en charge la géolocalisation.', 'error');
+                return;
+            }
+            showToast('Localisation en cours…', 'info');
+            navigator.geolocation.getCurrentPosition(
+                async (position) => {
+                    const { latitude, longitude } = position.coords;
+                    fetchWeatherData({
+                        name: 'Position actuelle',
+                        country: 'GPS',
+                        lat: latitude,
+                        lon: longitude
+                    });
+                    showToast('Météo mise à jour pour votre position.', 'success');
+                },
+                () => {
+                    showToast('Autorisation de localisation refusée ou position indisponible.', 'error');
+                }
+            );
+        }
+
+        // ==========================================
+        // 5. Fonctions d’affichage
+        // ==========================================
+        function renderAll() {
+            const data = state.weatherData;
+            if (!data) return;
+
+            const current = data.current;
+            const daily = data.daily;
+            const hourly = data.hourly;
+            const weatherInfo = getWeatherInfo(current.weather_code, current.is_day);
+
+            // 1. Dinamik Arka Planı Jourcelle
+            document.body.className = `${weatherInfo.bgClass} text-slate-800 dark:text-slate-100 min-h-screen font-sans antialiased selection:bg-sky-500 selection:text-white`;
+
+            // 2. Anlık Hava Durumu Kartı
+            document.getElementById('current-city-name').textContent = state.currentCity.name;
+            document.getElementById('current-country-badge').textContent = state.currentCity.country || 'POSITION';
+
+            // Calcul de la date et de l’heure locales
+            const localTimeStr = current.time; // ISO formatında şehir yerel saati
+            const dateObj = new Date(localTimeStr);
+            const dayName = DAYS_TR[dateObj.getDay()];
+            const dayNum = dateObj.getDate();
+            const monthName = MONTHS_TR[dateObj.getMonth()];
+            const timePart = localTimeStr.split('T')[1];
+            document.getElementById('current-date-time').textContent = `${dayName}, ${dayNum} ${monthName} • Heure locale : ${timePart}`;
+
+            document.getElementById('current-temp').textContent = formatTemp(current.temperature_2m);
+            document.getElementById('current-weather-desc').textContent = weatherInfo.desc;
+            document.getElementById('current-feels-like').textContent = formatTemp(current.apparent_temperature);
+            document.getElementById('today-max-temp').textContent = formatTemp(daily.temperature_2m_max[0]);
+            document.getElementById('today-min-temp').textContent = formatTemp(daily.temperature_2m_min[0]);
+
+            // Büyük Hava Durumu İkonu
+            const iconWrapper = document.getElementById('current-weather-icon-wrapper');
+            iconWrapper.innerHTML = `<i data-lucide="${weatherInfo.icon}" class="w-28 h-28 sm:w-32 sm:h-32 ${weatherInfo.color} drop-shadow-lg"></i>`;
+
+            // État de l’icône des favoris
+            updateFavoriteButtonUI();
+
+            // 3. Indicateurs détaillés
+            // Humidité
+            const humidity = current.relative_humidity_2m;
+            document.getElementById('metric-humidity').textContent = `%${humidity}`;
+            document.getElementById('metric-humidity-desc').textContent =
+                humidity < 35 ? 'Air sec' : humidity <= 65 ? 'Niveau de confort idéal' : 'Humidité élevée';
+
+            // Vent
+            document.getElementById('metric-wind').textContent = formatSpeed(current.wind_speed_10m);
+            document.getElementById('metric-wind-dir').textContent = getWindDirectionText(current.wind_direction_10m);
+            document.getElementById('wind-direction-icon').style.transform = `rotate(${current.wind_direction_10m}deg)`;
+
+            // Prévisions horaires diziden mevcut saate en yakın UV ve Visibiliténi bul
+            const currentHourPrefix = localTimeStr.slice(0, 13);
+            let currentHourIndex = hourly.time.findIndex(t => t.startsWith(currentHourPrefix));
+            if (currentHourIndex === -1) currentHourIndex = 0;
+
+            // Indice UV
+            const uvVal = hourly.uv_index[currentHourIndex] ?? daily.uv_index_max[0];
+            document.getElementById('metric-uv').textContent = uvVal.toFixed(1);
+            document.getElementById('metric-uv-desc').textContent =
+                uvVal <= 2 ? 'Risque faible' : uvVal <= 5 ? 'Modéré' : uvVal <= 7 ? 'Risque élevé' : 'Risque très élevé';
+
+            // Pression
+            const pressure = Math.round(current.surface_pressure);
+            document.getElementById('metric-pressure').textContent = `${pressure} hPa`;
+            document.getElementById('metric-pressure-desc').textContent =
+                pressure < 1008 ? 'Dépression' : pressure > 1020 ? 'Anticyclone' : 'Pression atmosphérique normale';
+
+            // Visibilité
+            const visMeters = hourly.visibility[currentHourIndex] ?? 10000;
+            const visKm = (visMeters / 1000).toFixed(1);
+            document.getElementById('metric-visibility').textContent = `${visKm} km`;
+            document.getElementById('metric-visibility-desc').textContent =
+                visKm >= 10 ? 'Bonne visibilité' : visKm >= 4 ? 'Visibilité moyenne' : 'Visibilité réduite / brouillard';
+
+            // Lever et coucher du soleil
+            document.getElementById('metric-sunrise').textContent = daily.sunrise[0].split('T')[1];
+            document.getElementById('metric-sunset').textContent = daily.sunset[0].split('T')[1];
+
+            // 4. Prévisions horaires (24 prochaines heures)
+            renderHourlyForecast(hourly, currentHourIndex);
+
+            // 5. Prévisions sur 7 jours
+            renderDailyForecast(daily);
+
+            // Heure de la dernière mise à jour
+            const now = new Date();
+            document.getElementById('last-updated-time').textContent =
+                `Jourcellendi: ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+
+            // Lucide İkonlarını Yenile
+            lucide.createIcons();
+        }
+
+        function renderHourlyForecast(hourly, startIndex) {
+            const container = document.getElementById('hourly-forecast-container');
+            let html = '';
+
+            const endIndex = Math.min(startIndex + 24, hourly.time.length);
+            for (let i = startIndex; i < endIndex; i++) {
+                const isNow = i === startIndex;
+                const timeStr = isNow ? 'Maintenant' : hourly.time[i].split('T')[1];
+                const temp = formatTemp(hourly.temperature_2m[i]);
+                const info = getWeatherInfo(hourly.weather_code[i], hourly.is_day[i]);
+
+                html += `
+                    <div class="flex flex-col items-center justify-between min-w-[76px] p-3.5 rounded-2xl border transition ${
+                        isNow 
+                        ? 'bg-sky-500 text-white border-sky-400 shadow-lg shadow-sky-500/25' 
+                        : 'bg-white/50 dark:bg-slate-800/50 border-slate-200/50 dark:border-slate-700/50 hover:bg-white/80 dark:hover:bg-slate-800'
+                    }">
+                        <span class="text-xs font-semibold ${isNow ? 'text-sky-100' : 'text-slate-500 dark:text-slate-400'}">${timeStr}</span>
+                        <i data-lucide="${info.icon}" class="w-6 h-6 my-3 ${isNow ? 'text-white' : info.color}"></i>
+                        <span class="text-sm font-bold">${temp}</span>
+                    </div>
+                `;
+            }
+            container.innerHTML = html;
+        }
+
+        function renderDailyForecast(daily) {
+            const container = document.getElementById('daily-forecast-container');
+            let html = '';
+
+            // Trouver les températures minimale et maximale de la semaine
+            const weekMin = Math.min(...daily.temperature_2m_min);
+            const weekMax = Math.max(...daily.temperature_2m_max);
+            const totalRange = Math.max(weekMax - weekMin, 1);
+
+            for (let i = 0; i < daily.time.length; i++) {
+                const dateObj = new Date(daily.time[i]);
+                const dayLabel = i === 0 ? 'Aujourd’hui' : i === 1 ? 'Demain' : DAYS_TR[dateObj.getDay()];
+                const info = getWeatherInfo(daily.weather_code[i], 1);
+                const precipProb = daily.precipitation_probability_max[i] || 0;
+
+                const minTemp = daily.temperature_2m_min[i];
+                const maxTemp = daily.temperature_2m_max[i];
+
+                // Pourcentages de la barre de température
+                const leftPercent = ((minTemp - weekMin) / totalRange) * 100;
+                const widthPercent = Math.max(((maxTemp - minTemp) / totalRange) * 100, 8);
+
+                html += `
+                    <div class="py-3.5 first:pt-0 last:pb-0 flex items-center justify-between gap-3">
+                        <!-- Jour Adı -->
+                        <div class="w-24 shrink-0">
+                            <p class="text-sm font-semibold ${i === 0 ? 'text-sky-600 dark:text-sky-400' : ''}">${dayLabel}</p>
+                            <p class="text-[11px] text-slate-400">${dateObj.getDate()} ${MONTHS_TR[dateObj.getMonth()].slice(0, 3)}</p>
+                        </div>
+
+                        <!-- İkon ve Yağış İhtimali -->
+                        <div class="flex items-center gap-2 w-20 shrink-0">
+                            <i data-lucide="${info.icon}" class="w-5 h-5 ${info.color}"></i>
+                            ${precipProb > 0 
+                                ? `<span class="text-xs font-semibold text-sky-500 flex items-center"><i data-lucide="droplet" class="w-3 h-3 mr-0.5 fill-current"></i>%${precipProb}</span>` 
+                                : `<span class="text-xs text-slate-400">-</span>`
+                            }
+                        </div>
+
+                        <!-- Min - Bar - Maks Sıcaklık -->
+                        <div class="flex items-center gap-2.5 flex-1 justify-end">
+                            <span class="text-xs font-semibold text-slate-500 dark:text-slate-400 w-7 text-right">${formatTemp(minTemp)}</span>
+                            <div class="w-16 sm:w-20 h-1.5 rounded-full bg-slate-200 dark:bg-slate-700/80 relative overflow-hidden">
+                                <div class="absolute top-0 bottom-0 rounded-full bg-gradient-to-r from-sky-400 via-amber-400 to-orange-500" 
+                                     style="left: ${leftPercent}%; width: ${widthPercent}%;"></div>
+                            </div>
+                            <span class="text-xs font-bold w-7 text-right">${formatTemp(maxTemp)}</span>
+                        </div>
+                    </div>
+                `;
+            }
+
+            container.innerHTML = html;
+        }
+
+        // ==========================================
+        // 6. Villes rapides, favoris, thème et unités
+        // ==========================================
+        function renderQuickCities() {
+            const container = document.getElementById('quick-cities-container');
+            container.innerHTML = QUICK_CITIES.map(city => {
+                const isActive = city.name === state.currentCity.name;
+                return `
+                    <button onclick='fetchWeatherData(${JSON.stringify(city)})' 
+                        class="px-3.5 py-1.5 rounded-xl text-xs font-semibold shrink-0 transition border ${
+                            isActive 
+                            ? 'bg-sky-500 text-white border-sky-400 shadow-md shadow-sky-500/20' 
+                            : 'glass-card bg-white/60 dark:bg-slate-800/60 border-slate-200/60 dark:border-slate-700/60 hover:bg-white dark:hover:bg-slate-800'
+                        }">
+                        ${city.name}
+                    </button>
+                `;
+            }).join('');
+        }
+
+        function isCurrentCityFavorite() {
+            return state.favorites.some(fav => fav.name === state.currentCity.name);
+        }
+
+        function updateFavoriteButtonUI() {
+            const starIcon = document.getElementById('favorite-star-icon');
+            if (isCurrentCityFavorite()) {
+                starIcon.classList.remove('text-slate-400');
+                starIcon.classList.add('text-amber-400', 'fill-amber-400');
+            } else {
+                starIcon.classList.add('text-slate-400');
+                starIcon.classList.remove('text-amber-400', 'fill-amber-400');
+            }
+        }
+
+        function toggleFavoriteCurrentCity() {
+            const exists = isCurrentCityFavorite();
+            if (exists) {
+                state.favorites = state.favorites.filter(fav => fav.name !== state.currentCity.name);
+                showToast(`${state.currentCity.name} a été retirée des favoris.`, 'info');
+            } else {
+                state.favorites.push({ ...state.currentCity });
+                showToast(`${state.currentCity.name} a été ajoutée aux favoris !`, 'success');
+            }
+            localStorage.setItem('aerocast_favorites', JSON.stringify(state.favorites));
+            updateFavoriteButtonUI();
+            renderFavorites();
+        }
+
+        function renderFavorites() {
+            const bar = document.getElementById('favorites-bar');
+            const container = document.getElementById('favorites-container');
+
+            if (state.favorites.length === 0) {
+                bar.classList.add('hidden');
+                bar.classList.remove('flex');
+                return;
+            }
+
+            bar.classList.remove('hidden');
+            bar.classList.add('flex');
+
+            container.innerHTML = state.favorites.map(city => {
+                const isActive = city.name === state.currentCity.name;
+                return `
+                    <button onclick='fetchWeatherData(${JSON.stringify(city)})' 
+                        class="px-3 py-1 rounded-xl text-xs font-medium shrink-0 transition flex items-center gap-1.5 border ${
+                            isActive 
+                            ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300 border-amber-500/40' 
+                            : 'bg-white/50 dark:bg-slate-800/50 border-slate-200/50 dark:border-slate-700/50 hover:bg-white dark:hover:bg-slate-800'
+                        }">
+                        <span>${city.name}</span>
+                    </button>
+                `;
+            }).join('');
+        }
+
+        function toggleUnit() {
+            state.unit = state.unit === 'celsius' ? 'fahrenheit' : 'celsius';
+            localStorage.setItem('aerocast_unit', state.unit);
+            updateUnitButtonsUI();
+            renderAll();
+            showToast(`Unité de température réglée sur ${state.unit === 'celsius' ? 'Celsius (°C)' : 'Fahrenheit (°F)'}  .`, 'info');
+        }
+
+        function updateUnitButtonsUI() {
+            const mobileBtn = document.getElementById('unit-toggle-mobile');
+            const desktopBtn = document.getElementById('unit-toggle-desktop');
+
+            if (state.unit === 'celsius') {
+                mobileBtn.textContent = '°C';
+                desktopBtn.innerHTML = `<span class="text-sky-500 font-bold">°C</span> / <span class="text-slate-400">°F</span>`;
+            } else {
+                mobileBtn.textContent = '°F';
+                desktopBtn.innerHTML = `<span class="text-slate-400">°C</span> / <span class="text-sky-500 font-bold">°F</span>`;
+            }
+        }
+
+        function toggleTheme() {
+            const htmlEl = document.documentElement;
+            if (htmlEl.classList.contains('dark')) {
+                htmlEl.classList.remove('dark');
+                state.theme = 'light';
+            } else {
+                htmlEl.classList.add('dark');
+                state.theme = 'dark';
+            }
+            localStorage.setItem('aerocast_theme', state.theme);
+            lucide.createIcons();
+        }
+
+        function initTheme() {
+            if (state.theme === 'light') {
+                document.documentElement.classList.remove('dark');
+            } else {
+                document.documentElement.classList.add('dark');
+            }
+        }
+
+        // ==========================================
+        // 7. Initialisation
+        // ==========================================
+        window.addEventListener('DOMContentLoaded', () => {
+            initTheme();
+            updateUnitButtonsUI();
+            renderQuickCities();
+            renderFavorites();
+            lucide.createIcons();
+            fetchWeatherData(state.currentCity);
+        });
+    </script>
+</body>
+</html>
